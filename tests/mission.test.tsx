@@ -58,7 +58,7 @@ test('the board tool saves what it is sent, and /jarvis draws it inline', async 
   await ui.unmount()
 })
 
-test('mission control sits in the band above the message box, on desktop and mobile', async ($, on) => {
+test('the band above the message box is one row: his name, no box', async ($, on) => {
   on('clock.now', () => ({ value: Date.parse('2026-12-07T10:00:00Z') }))
   on('state.get', (_, e) => ({ value: e.key === 'board' ? { value: { shape: 'board-1', value: BOARD }, version: 1 } : { value: undefined, version: 0 } }))
 
@@ -68,9 +68,8 @@ test('mission control sits in the band above the message box, on desktop and mob
       props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 12, bodyColumns: 120, scroll: { offset: 0, bodyRows: 12 }, view: {} },
     })
     expect((await band.find({ type: 'Text', text: /J\.A\.R\.V\.I\.S/ }))?.text).toBe('◉ J.A.R.V.I.S')
-    expect((await band.find({ type: 'Text', text: /^היום/ }))?.text).toBe('היום: 09:30 פגישת צוות')
-    expect(await band.find({ type: 'Button', text: /לסגור את ההצעה/ })).toBeTruthy()
-    expect((await band.find({ type: 'Text', text: /^מיילים/ }))?.text).toBe('מיילים: Gmail לא מחובר. מחברים אותו דרך /mcp.')
+    expect(await band.find({ type: 'Text', text: /^היום/ })).toBeFalsy()
+    expect(await band.find({ type: 'Button' })).toBeFalsy()
     await band.unmount()
   }
 })
@@ -83,5 +82,23 @@ test('every reply opens with his name', async ($, on) => {
     })
     expect((await msg.find({ type: 'Text', text: /J\.A\.R\.V\.I\.S/ }))?.text).toBe('◉ J.A.R.V.I.S')
     await msg.unmount()
+  }
+})
+
+test('the whole page is the JARVIS HUD, with today on it', async ($, on) => {
+  on('clock.now', () => ({ value: Date.parse('2026-12-07T10:00:00Z') }))
+  on('state.get', (_, e) => ({ value: e.key === 'board' ? { value: { shape: 'board-1', value: BOARD }, version: 1 } : { value: undefined, version: 0 } }))
+
+  for (const surface of ['desktop', 'mobile'] as const) {
+    const bg = await $.ui.mount({ plugin: 'jarvis-look', component: 'Backdrop', requestId: 'bg', surface, props: { scene: 'reactor' } })
+    const svg = await bg.find({ type: 'Svg' }) as { props?: { source?: string } } | undefined
+    const source = svg?.props?.source ?? ''
+    expect(source).toContain('J.A.R.V.I.S.')
+    if (surface === 'desktop') {
+      expect(source).toContain('TELEMETRY')
+      expect(source).toContain('לסגור את ההצעה')
+    }
+    expect(source.length < 55000).toBe(true)
+    await bg.unmount()
   }
 })

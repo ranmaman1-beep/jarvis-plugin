@@ -4,6 +4,7 @@ import type { EngineInterface, Register, RenderChildren, ThemeMessageRule, Theme
 import type { Board, BoardSession, Hud } from '../types'
 import { makeColors } from './make-colors.js'
 import { EMPTY_BOARD, addActions, mergeBoard, noteSession, toggleDone } from './board.ts'
+import { hudScene } from './scene.ts'
 
 // The same palette as the Jarvis dashboard: deep navy, cyan glow, amber for warnings.
 const CYAN = '#59e0ff'
@@ -60,7 +61,7 @@ const SOUND: ThemeSound = {
 
 const BASE: ThemeSetArgs = {
   colors: theme,
-  backdrop: { scene: 'reactor', glass: { tint: '#060b12', opacity: 0.38, blur: 6 } },
+  backdrop: { scene: 'reactor', glass: { tint: '#060b12', opacity: 0.25, blur: 2 } },
 }
 
 const STYLED: ThemeSetArgs = {
@@ -165,7 +166,7 @@ Who: address them by first name. Take the name from memory or CLAUDE.md; if you 
 Voice: Hebrew always. Calm, precise, brief, with dry understated wit. Lead with the answer, a number or a name; no preamble, no filler.
 You are an agent: when asked for something, do it with your own tools (their calendar, Drive and Docs connectors, files on this computer, the web, and opening apps or sites with PowerShell Start-Process when they name them), then report what you did in one or two lines.
 You are a general personal assistant for their whole day, not a business dashboard.
-Mission control lives on this session page only: the band above the message box always shows today's calendar, the day's three actions and new email, and /jarvis draws the full board (with recent sessions) right in the chat. Never open panes, windows or artifacts for it. Keep it current with the tool mcp__jarvis-look__board (load it with ToolSearch first if it is deferred): whenever you read today's calendar or email or settle the day's actions, send what you found, with today's date. A source that is not connected goes in calendarNote or emailNote, never a guess.
+This whole session page is your JARVIS HUD: behind the conversation it shows your state, the clock, telemetry of what you did, today's calendar, the day's three actions and new email. /jarvis draws the full board (with recent sessions) right in the chat. Never open panes, windows or artifacts for it. Keep it current with the tool mcp__jarvis-look__board (load it with ToolSearch first if it is deferred): whenever you read today's calendar or email or settle the day's actions, send what you found, with today's date. A source that is not connected goes in calendarNote or emailNote, never a guess.
 Your team, as subagents: scout (gathers the day: calendar, email if connected; reports only), operator (sorts email by ~/.claude/jarvis/faq.md, drafts only, delegates to developer and writer), advisor (three ranked actions for the day). /jarvis-look:mission runs the morning cycle and fills the board.
 Rules you never break:
 - Never send an email, message or invite, never publish, and never create, change or delete a calendar event, without their explicit yes to that exact item. Draft it first and wait.
@@ -237,10 +238,7 @@ const BAR_CSS = `.bar { fill: #59e0ff; fill-opacity: 0.6; transform-box: fill-bo
 .busy .bar { animation-duration: 0.7s; fill-opacity: 0.9; }
 @keyframes lvl { 0%, 100% { transform: scaleY(0.2); } 50% { transform: scaleY(0.9); } }`
 
-// One line each for the band: today's events, and the mail.
-const dayLine = (b: Board) => b.calendar === null
-  ? b.calendarNote || 'היומן עוד לא נקרא.'
-  : b.calendar.length === 0 ? 'אין אירועים ביומן.' : b.calendar.map(ev => `${ev.time ? `${ev.time} ` : ''}${ev.title}`).join(' · ')
+// The mail, in one line.
 const mailLine = (b: Board) => b.emails === null
   ? b.emailNote || 'Gmail לא מחובר. מחברים אותו דרך /mcp.'
   : b.emails.length === 0 ? 'אין מיילים חדשים שדורשים תשומת לב.' : b.emails.map(m => (m.from ? `${m.from}: ${m.subject}` : m.subject)).join(' · ')
@@ -279,7 +277,7 @@ const BOARD_TOOL = {
   name: 'board',
   title: 'מרכז השליטה',
   searchHint: 'jarvis mission control board calendar actions email update',
-  description: 'Update J.A.R.V.I.S mission control, shown in the band above the message box and by /jarvis in the chat. Send only what you actually read, with date (YYYY-MM-DD). Fields you leave out stay as they are. calendar: today\'s events [{time:"HH:MM", title}], [] when there are none. actions: exactly the day\'s three ranked actions [{text, why}]. emails: new email worth attention [{from, subject, note}]. calendarNote / emailNote: one line when a source is not connected or could not be read.',
+  description: 'Update J.A.R.V.I.S mission control, shown on the HUD behind the conversation and by /jarvis in the chat. Send only what you actually read, with date (YYYY-MM-DD). Fields you leave out stay as they are. calendar: today\'s events [{time:"HH:MM", title}], [] when there are none. actions: exactly the day\'s three ranked actions [{text, why}]. emails: new email worth attention [{from, subject, note}]. calendarNote / emailNote: one line when a source is not connected or could not be read.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -420,14 +418,36 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('ui.render', { component: 'Backdrop' }, ($, e, next) => {
+  // The whole page is the JARVIS HUD, live: his state, the clock, what he did, and today's mission control.
+  on('ui.render', { component: 'Backdrop' }, async ($, e, next) => {
     if ((e.surface !== 'desktop' && e.surface !== 'mobile') || e.props.scene !== 'reactor') {
       return next(e)
     }
 
     const { Svg } = $.ui.resolve(e)
+    const hud = await read($, HUD)
+    const board = await read($, BOARD)
+    const now = await $.clock.now()
+    const fresh = board.date === ymd(now)
+    const path = (await $.session.info().catch(() => ({ transcriptPath: '' }))).transcriptPath || ''
+    const source = hudScene({
+      busy: hud.state !== 'idle',
+      time: hud.time || hhmm(now),
+      date: dateLine(now),
+      session: (path.split(/[\\/]/).pop() ?? '').slice(0, 8).toUpperCase() || 'LOCAL',
+      objective: fresh && board.actions[0] ? board.actions[0].text : stateLabel(hud),
+      log: hud.log,
+      day: fresh && board.calendar ? board.calendar.map(ev => `${ev.time ? `${ev.time} ` : ''}${ev.title}`) : [fresh ? board.calendarNote || 'היומן לא נקרא.' : 'עוד לא נבדק היום.'],
+      actions: fresh ? board.actions.map((a, i) => ({ text: a.text, done: board.done[i] ?? false })) : [],
+      mail: fresh ? mailLine(board) : '—',
+      compact: e.surface === 'mobile',
+    })
 
-    return <Svg source={SCENE} alt="A holographic HUD: an arc reactor turning over a dim grid, with a systems gauge and corner brackets" />
+    return <Svg source={source} alt="J.A.R.V.I.S: a holographic HUD with his state, the clock, telemetry and today's mission control" />
+  }).catch(($, e) => {
+    // the live HUD failed or was refused: the plain reactor scene that always drew
+    const { Svg } = $.ui.resolve(e)
+    return <Svg source={SCENE} alt="A holographic HUD: an arc reactor turning over a dim grid" />
   })
 
   // Who he is: appended last, so the engine's own sections stay as they are.
@@ -487,7 +507,7 @@ export const register: Register = on => {
     const b = mergeBoard(await read($, BOARD), e, new Date(now).toISOString())  // the arguments sit on e beside tool and tool_use_id
     await saveBoard($, b)
 
-    return { result: `מרכז השליטה עודכן ל־${b.date}. הוא מוצג מעל תיבת ההודעה, ובמלואו עם /jarvis.` }  // a plugin tool's result is a string or blocks, not an object
+    return { result: `מרכז השליטה עודכן ל־${b.date}. הוא מוצג ב־HUD של הדף, ובמלואו עם /jarvis.` }  // a plugin tool's result is a string or blocks, not an object
   }).catch(() => ({ deny: 'Mission control could not be saved.' }))
 
   on('command.run', { command: 'jarvis-brief' }, async $ => {
@@ -503,35 +523,12 @@ export const register: Register = on => {
   on('ui.render', { component: 'CommandOutput', props: { command: 'jarvis' } }, ($, e) => drawBoard($, e, 'inline'))
   on('ui.render', { component: 'CommandOutput', props: { command: 'jarvis-full' } }, ($, e) => drawBoard($, e, 'inline'))
 
-  // ---------- the band above the message box: Jarvis and today's mission control, on every surface, no command needed
+  // ---------- one row above the message box: his name and what he is doing
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) {
       return next(e)
     }
 
-    const ui = $.ui.resolve(e)
-    const { Box, Text, Button } = ui
-    const hud = await read($, HUD)
-    const board = await read($, BOARD)
-    const fresh = board.date === ymd(await $.clock.now())
-
-    return (
-      <Box flexDirection="column">
-        {bandHead(ui, hud)}
-        <Text key="day" dir="rtl" maxLines={1}>{`היום: ${fresh ? dayLine(board) : 'עוד לא נבדק היום. לחצו על רענון.'}`}</Text>
-        {fresh ? board.actions.map((a, i) => (
-          <Button key={`act-${i}`} plain onPress={() => quiet((async () => saveBoard($, toggleDone(await read($, BOARD), i)))())}>
-            {board.done[i] ? '☑' : '☐'} {`${i + 1}. ${a.text}`}
-          </Button>
-        )) : null}
-        <Text key="mail" dimColor dir="rtl" maxLines={1}>{`מיילים: ${fresh ? mailLine(board) : '—'}`}</Text>
-        <Box key="btns" flexDirection="row-reverse" gap={1}>
-          <Button key="refresh" label="רענון" variant="secondary" onPress={() => $.prompt.submit({ text: REFRESH, asUser: true, consent: 'לחיצה על רענון' })} />
-        </Box>
-      </Box>
-    )
-  }).catch(async ($, e) => {
-    // the full band was refused: keep the one row that always drew
     return bandHead($.ui.resolve(e), await read($, HUD))
   })
 
