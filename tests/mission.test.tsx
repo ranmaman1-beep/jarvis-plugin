@@ -44,10 +44,11 @@ test('the board tool saves what it is sent, and /jarvis draws it inline', async 
   let board: unknown
   on('clock.now', () => ({ value: Date.parse('2026-12-07T10:00:00Z') }))
   on('state.get', (_, e) => ({ value: e.key === 'board' && board ? { value: board, version: 2 } : { value: undefined, version: 0 } }))
-  on('state.set', (_, e) => { if (e.key === 'board') board = e.value; return { value: { version: 2 } } })
+  on('state.set', (_, e) => { if (e.key === 'board') board = e.value; return { value: { isSet: true, version: 2 } } })
   on('store.set', () => ({ value: undefined }))
 
-  await $.tool.run({ tool: 'mcp__jarvis-look__board', tool_use_id: 't1', date: '2026-12-07', calendar: [{ time: '16:00', title: 'רופא שיניים' }] })
+  const ran = await $.tool.run({ tool: 'mcp__jarvis-look__board', tool_use_id: 't1', date: '2026-12-07', calendar: [{ time: '16:00', title: 'רופא שיניים' }] })
+  expect(typeof (ran as { result?: unknown }).result).toBe('string')
 
   const ui = await $.ui.mount({
     plugin: 'jarvis-look', component: 'CommandOutput', requestId: 'm1', surface: 'desktop',
@@ -55,4 +56,21 @@ test('the board tool saves what it is sent, and /jarvis draws it inline', async 
   })
   expect((await ui.find({ type: 'Text', text: /רופא/ }))?.text).toBe('רופא שיניים')
   await ui.unmount()
+})
+
+test('Jarvis is on the page: a floating orb and a big orb above the message box', async ($, on) => {
+  on('clock.now', () => ({ value: Date.parse('2026-12-07T10:00:00Z') }))
+  on('state.get', () => ({ value: { value: undefined, version: 0 } }))
+
+  const orb = await $.ui.mount({ ...PANE('widget'), requestId: 'jarvis-orb', surface: 'desktop' })
+  expect(await orb.find({ type: 'Svg' })).toBeTruthy()
+  await orb.unmount()
+
+  const band = await $.ui.mount({
+    plugin: 'jarvis-look', component: 'AbovePrompt', requestId: 'b1', surface: 'desktop',
+    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 12, bodyColumns: 120, scroll: { offset: 0, bodyRows: 12 }, view: {} },
+  })
+  expect(await band.find({ type: 'Svg' })).toBeTruthy()
+  expect((await band.find({ type: 'Text', text: /J\.A\.R\.V\.I\.S/ }))?.text).toBe('◉ J.A.R.V.I.S')
+  await band.unmount()
 })

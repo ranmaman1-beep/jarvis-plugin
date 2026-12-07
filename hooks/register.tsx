@@ -60,7 +60,7 @@ const SOUND: ThemeSound = {
 
 const BASE: ThemeSetArgs = {
   colors: theme,
-  backdrop: { scene: 'reactor', glass: { tint: '#060b12', opacity: 0.66, blur: 18 } },
+  backdrop: { scene: 'reactor', glass: { tint: '#060b12', opacity: 0.38, blur: 6 } },
 }
 
 const STYLED: ThemeSetArgs = {
@@ -116,7 +116,7 @@ text { font-family: monospace; fill: #59e0ff; }
 <rect width="1600" height="1000" fill="url(#shade)"/>
 <rect width="1600" height="1000" fill="url(#grid)"/>
 <rect class="scan" y="0" width="1600" height="80" fill="url(#scanline)"/>
-<svg width="1600" height="1000" viewBox="0 0 600 600" preserveAspectRatio="xMaxYMin meet" opacity="0.55">
+<svg width="1600" height="1000" viewBox="0 0 600 600" preserveAspectRatio="xMaxYMin meet" opacity="0.9">
 <g class="back"><circle cx="300" cy="300" r="272" ${R} stroke-opacity="0.35" stroke-width="2" stroke-dasharray="2 10"/></g>
 <g class="spin"><circle cx="300" cy="300" r="248" ${R} stroke-opacity="0.4" stroke-width="12" stroke-dasharray="1.5 11.4"/></g>
 <g class="spin">
@@ -156,6 +156,7 @@ text { font-family: monospace; fill: #59e0ff; }
 
 // ---------- Claude as J.A.R.V.I.S: persona, dashboard pane, status band, commands
 const PANE = 'jarvis'
+const ORB = 'jarvis-orb'  // the floating reactor in the chat corner
 const START: Hud = { state: 'idle', tool: '', tools: 0, turns: 0, lastSeconds: 0, time: '', log: [] }
 const HUD = atom({ plugin: 'jarvis-look', key: 'hud' } as const, START, { shape: 'hud-1' })
 
@@ -333,7 +334,7 @@ async function tick($: EngineInterface) {
 
 async function openBoard($: EngineInterface) {
   await quiet(loadBoard($))
-  void $.ui.open({ id: PANE, title: 'J.A.R.V.I.S', placement: 'full' })
+  void $.ui.open({ id: PANE, title: 'J.A.R.V.I.S', placement: 'full', closeOnEscape: true })
 
   return { text: 'מרכז השליטה פתוח. Esc חוזר לשיחה.' }
 }
@@ -442,7 +443,7 @@ async function drawBoard($: EngineInterface, e: RenderEvent, mode: 'full' | 'doc
       </Box>
       <Box flexDirection="row-reverse" flexWrap="wrap" gap={1}>
         <Button key="refresh" label="רענון" variant="primary" onPress={say('רענון', REFRESH)} />
-        {mode === 'inline' ? <Button key="full" label="מסך מלא" variant="secondary" onPress={() => $.ui.open({ id: PANE, title: 'J.A.R.V.I.S', placement: 'full' })} /> : null}
+        {mode === 'inline' ? <Button key="full" label="מסך מלא" variant="secondary" onPress={() => $.ui.open({ id: PANE, title: 'J.A.R.V.I.S', placement: 'full', closeOnEscape: true })} /> : null}
         {COMMANDS.map(c => <Button key={c.label} label={c.label} variant="secondary" onPress={say(c.label, c.text)} />)}
       </Box>
       <Text dimColor dir="rtl">
@@ -470,6 +471,8 @@ export const register: Register = on => {
     }
 
     // Richest first; an older build that refuses sound or message styles still gets the rest.
+    void quiet($.ui.open({ id: ORB, title: 'J.A.R.V.I.S', placement: 'widget' }))
+
     for (const look of [FULL, STYLED, BASE]) {
       try {
         const set = await $.theme.set(look)
@@ -553,7 +556,7 @@ export const register: Register = on => {
     const b = mergeBoard(await read($, BOARD), e, new Date(now).toISOString())  // the arguments sit on e beside tool and tool_use_id
     await saveBoard($, b)
 
-    return { result: { saved: true, date: b.date }, content: [{ type: 'text' as const, text: 'מרכז השליטה עודכן. הוא נפתח עם /jarvis.' }] }
+    return { result: `מרכז השליטה עודכן ל־${b.date}. הוא נפתח עם /jarvis.` }  // a plugin tool's result is a string or blocks, not an object
   }).catch(() => ({ deny: 'Mission control could not be saved.' }))
 
   on('command.run', { command: 'jarvis-brief' }, async $ => {
@@ -563,7 +566,7 @@ export const register: Register = on => {
   })
 
   // ---------- mission control: the whole window when asked, a reactor when minimized, and inline as /jarvis's output
-  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+  for (const id of [PANE, ORB]) on('ui.render', { component: 'Pane', requestId: id }, async ($, e) => {
     if (e.props.placement === 'widget') {
       const ui = $.ui.resolve(e)
       const { Box, Text } = ui
@@ -592,10 +595,13 @@ export const register: Register = on => {
     const busy = hud.state !== 'idle'
 
     return (
-      <Box flexDirection="row-reverse" gap={1} alignItems="center">
-        <Text color={CYAN} bold mono>◉ J.A.R.V.I.S</Text>
-        {Svg ? <Svg source={stripSvg(busy)} alt={busy ? 'פסי פעילות זזים מהר' : 'פסי פעילות שקטים'} width={160} height={22} /> : null}
-        <Text dimColor dir="rtl">{stateLabel(hud)} · {hud.time}{hud.tools ? ` · ${hud.tools} פעולות` : ''}</Text>
+      <Box flexDirection="row-reverse" gap={2} alignItems="center">
+        {Svg ? <Svg source={hudSvg(hud)} alt={`J.A.R.V.I.S: ${stateLabel(hud)}`} width={72} height={72} /> : null}
+        <Box flexDirection="column" gap={0}>
+          <Text color={CYAN} bold mono>◉ J.A.R.V.I.S</Text>
+          <Text dimColor dir="rtl">{stateLabel(hud)} · {hud.time}{hud.tools ? ` · ${hud.tools} פעולות` : ''}</Text>
+          {Svg ? <Svg source={stripSvg(busy)} alt={busy ? 'פסי פעילות זזים מהר' : 'פסי פעילות שקטים'} width={160} height={16} /> : null}
+        </Box>
       </Box>
     )
   })
