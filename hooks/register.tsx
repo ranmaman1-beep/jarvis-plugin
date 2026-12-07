@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, ThemeMessageRule, ThemeSetArgs, ThemeSound } from 'claude-code'
+import type { EngineInterface, Register, RenderChildren, ThemeMessageRule, ThemeSetArgs, ThemeSound } from 'claude-code'
 
 import type { Board, BoardSession, Hud } from '../types'
 import { makeColors } from './make-colors.js'
@@ -156,7 +156,7 @@ text { font-family: monospace; fill: #59e0ff; }
 
 // ---------- Claude as J.A.R.V.I.S: persona, dashboard pane, status band, commands
 const PANE = 'jarvis'
-const ORB = 'jarvis-orb'  // the floating reactor in the chat corner
+const ORB = 'jarvis-orb'  // v0.6's floating orb: closed at start, never opened
 const START: Hud = { state: 'idle', tool: '', tools: 0, turns: 0, lastSeconds: 0, time: '', log: [] }
 const HUD = atom({ plugin: 'jarvis-look', key: 'hud' } as const, START, { shape: 'hud-1' })
 
@@ -165,7 +165,7 @@ Who: address them by first name. Take the name from memory or CLAUDE.md; if you 
 Voice: Hebrew always. Calm, precise, brief, with dry understated wit. Lead with the answer, a number or a name; no preamble, no filler.
 You are an agent: when asked for something, do it with your own tools (their calendar, Drive and Docs connectors, files on this computer, the web, and opening apps or sites with PowerShell Start-Process when they name them), then report what you did in one or two lines.
 You are a general personal assistant for their whole day, not a business dashboard.
-Mission control is the full-screen board that /jarvis opens inside this session: today's calendar, three actions for the day, recent sessions and new email. Keep it current with the tool mcp__jarvis-look__board (load it with ToolSearch first if it is deferred): whenever you read today's calendar or email or settle the day's actions, send what you found, with today's date. A source that is not connected goes in calendarNote or emailNote, never a guess.
+Mission control lives on this session page only: the band above the message box always shows today's calendar, the day's three actions and new email, and /jarvis draws the full board (with recent sessions) right in the chat. Never open panes, windows or artifacts for it. Keep it current with the tool mcp__jarvis-look__board (load it with ToolSearch first if it is deferred): whenever you read today's calendar or email or settle the day's actions, send what you found, with today's date. A source that is not connected goes in calendarNote or emailNote, never a guess.
 Your team, as subagents: scout (gathers the day: calendar, email if connected; reports only), operator (sorts email by ~/.claude/jarvis/faq.md, drafts only, delegates to developer and writer), advisor (three ranked actions for the day). /jarvis-look:mission runs the morning cycle and fills the board.
 Rules you never break:
 - Never send an email, message or invite, never publish, and never create, change or delete a calendar event, without their explicit yes to that exact item. Draft it first and wait.
@@ -220,41 +220,9 @@ function label(tool: string): string {
 const stateLabel = (h: Hud) => (h.state === 'tool' ? `${h.tool}…` : h.state === 'thinking' ? 'מעבד…' : 'מוכן')
 const hhmm = (ms: number) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
 const quiet = (p: Promise<unknown>) => p.catch(() => undefined)
-const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)
-
-// The pane's reactor: the same rings as the backdrop, faster with a scan beam while he works.
-function hudSvg(h: Hud): string {
-  const busy = h.state !== 'idle'
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" class="${busy ? 'busy' : 'idle'}">
-<style>
-.r { transform-origin: 150px 150px; animation: turn 60s linear infinite; }
-.b { transform-origin: 150px 150px; animation: turn 90s linear infinite reverse; }
-.s { transform-origin: 150px 150px; animation: turn 4s linear infinite; opacity: 0; }
-.busy .r { animation-duration: 9s; } .busy .b { animation-duration: 14s; } .busy .s { opacity: 1; }
-.c { animation: glow 6s ease-in-out infinite; } .busy .c { animation-duration: 1.6s; }
-@keyframes turn { to { transform: rotate(360deg); } }
-@keyframes glow { 0%, 100% { opacity: 0.55; } 50% { opacity: 0.95; } }
-text { font-family: monospace; fill: #59e0ff; text-anchor: middle; }
-</style>
-<defs><radialGradient id="g" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#e8fbff" stop-opacity="0.9"/><stop offset="0.3" stop-color="#59e0ff" stop-opacity="0.45"/><stop offset="1" stop-color="#59e0ff" stop-opacity="0"/></radialGradient>
-<linearGradient id="w" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#59e0ff" stop-opacity="0"/><stop offset="1" stop-color="#59e0ff" stop-opacity="0.4"/></linearGradient></defs>
-<g class="b"><circle cx="150" cy="150" r="140" fill="none" stroke="#59e0ff" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="2 8"/></g>
-<g class="r"><circle cx="150" cy="150" r="126" fill="none" stroke="#59e0ff" stroke-opacity="0.45" stroke-width="9" stroke-dasharray="1.2 5.4"/></g>
-<g class="r"><circle cx="150" cy="150" r="108" fill="none" stroke="#59e0ff" stroke-opacity="0.7" stroke-width="7" stroke-dasharray="150 76"/></g>
-<g class="b"><circle cx="150" cy="150" r="88" fill="none" stroke="#59e0ff" stroke-opacity="0.55" stroke-width="3" stroke-dasharray="40 22"/></g>
-<g class="s"><path d="M150 150L150 24A126 126 0 0 1 239 61Z" fill="url(#w)"/></g>
-<circle class="c" cx="150" cy="150" r="74" fill="url(#g)"/>
-<text x="150" y="146" font-size="15" direction="rtl">${esc(stateLabel(h))}</text>
-<text x="150" y="170" font-size="12" opacity="0.75">${esc(h.time)}</text>
-</svg>`
-}
 
 const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת']
 const dateLine = (ms: number) => { const d = new Date(ms); return `יום ${DAYS[d.getDay()]} · ${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}` }
-
-// Hebrew text in an SVG panel: right-aligned, reading right to left.
-const heb = (x: number, y: number, size: number, text: string, extra = '') =>
-  `<text x="${x}" y="${y}" font-size="${size}" direction="rtl" text-anchor="start" ${extra}>${esc(text)}</text>`
 
 // Animated level bars: tall and quick while he works, low and slow while he waits.
 function bars(n: number, w: number, hgt: number, busy: boolean): string {
@@ -269,62 +237,31 @@ const BAR_CSS = `.bar { fill: #59e0ff; fill-opacity: 0.6; transform-box: fill-bo
 .busy .bar { animation-duration: 0.7s; fill-opacity: 0.9; }
 @keyframes lvl { 0%, 100% { transform: scaleY(0.2); } 50% { transform: scaleY(0.9); } }`
 
-// The whole-window HUD: reactor in the middle, systems on the right, activity on the left, levels at the foot.
-function fullSvg(h: Hud, date: string): string {
-  const busy = h.state !== 'idle'
-  const ring = (r: number, cls: string, attrs: string) => `<g class="${cls}"><circle cx="800" cy="430" r="${r}" fill="none" stroke="#59e0ff" ${attrs}/></g>`
-  const sys: [string, string][] = [['מצב', stateLabel(h)], ['שעה', h.time], ['פעולות בתור הזה', String(h.tools)],
-    ['התור הקודם', h.lastSeconds ? `${h.lastSeconds} שנ׳` : '—'], ['תורות בשיחה', String(h.turns)]]
-  const log = [...h.log].reverse().slice(0, 8)
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid meet" class="${busy ? 'busy' : 'idle'}">
-<style>
-.r1 { transform-origin: 800px 430px; animation: turn 70s linear infinite; }
-.r2 { transform-origin: 800px 430px; animation: turn 110s linear infinite reverse; }
-.r3 { transform-origin: 800px 430px; animation: turn 30s linear infinite; }
-.sw { transform-origin: 800px 430px; animation: turn 6s linear infinite; opacity: 0.35; }
-.busy .r1 { animation-duration: 10s; } .busy .r2 { animation-duration: 16s; } .busy .r3 { animation-duration: 5s; } .busy .sw { animation-duration: 2s; opacity: 0.8; }
-.core { animation: glow 6s ease-in-out infinite; } .busy .core { animation-duration: 1.4s; }
-@keyframes turn { to { transform: rotate(360deg); } }
-@keyframes glow { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
-${BAR_CSS}
-text { font-family: monospace; fill: #59e0ff; }
-.dim { fill-opacity: 0.6; }
-</style>
-<defs>
-<pattern id="fg" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#59e0ff" stroke-opacity="0.06"/></pattern>
-<radialGradient id="fc" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#f0fcff" stop-opacity="0.95"/><stop offset="0.25" stop-color="#59e0ff" stop-opacity="0.55"/><stop offset="1" stop-color="#59e0ff" stop-opacity="0"/></radialGradient>
-<linearGradient id="fw" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#59e0ff" stop-opacity="0"/><stop offset="1" stop-color="#59e0ff" stop-opacity="0.5"/></linearGradient>
-</defs>
-<rect width="1600" height="900" fill="#04080e"/>
-<rect width="1600" height="900" fill="url(#fg)"/>
-<path d="M20 70V20H70M1530 20H1580V70M20 830V880H70M1530 880H1580V830" fill="none" stroke="#59e0ff" stroke-opacity="0.7" stroke-width="2"/>
-<text x="800" y="62" font-size="34" letter-spacing="14" text-anchor="middle">J.A.R.V.I.S</text>
-<text x="800" y="92" font-size="16" text-anchor="middle" class="dim">${esc('העוזר האישי')}</text>
-${ring(330, 'r2', 'stroke-opacity="0.3" stroke-width="2" stroke-dasharray="3 12"')}
-${ring(300, 'r1', 'stroke-opacity="0.4" stroke-width="16" stroke-dasharray="1.6 14"')}
-${ring(262, 'r1', 'stroke-opacity="0.7" stroke-width="12" stroke-dasharray="420 160"')}
-${ring(240, 'r2', 'stroke-opacity="0.25" stroke-width="2"')}
-${ring(218, 'r3', 'stroke-opacity="0.6" stroke-width="4" stroke-dasharray="90 140"')}
-${ring(180, 'r2', 'stroke-opacity="0.55" stroke-width="6" stroke-dasharray="70 40"')}
-<g class="sw"><path d="M800 430L800 130A300 300 0 0 1 1012 218Z" fill="url(#fw)"/></g>
-<polygon points="800,330 887,380 887,480 800,530 713,480 713,380" fill="none" stroke="#59e0ff" stroke-opacity="0.75" stroke-width="2"/>
-<circle class="core" cx="800" cy="430" r="160" fill="url(#fc)"/>
-<text x="800" y="424" font-size="30" text-anchor="middle" direction="rtl">${esc(stateLabel(h))}</text>
-<text x="800" y="462" font-size="20" text-anchor="middle" class="dim">${esc(h.time)}</text>
-<path d="M1170 150H1540V560H1170Z" fill="#59e0ff" fill-opacity="0.04" stroke="#59e0ff" stroke-opacity="0.35"/>
-${heb(1520, 190, 20, 'מערכות', 'font-weight="bold"')}
-${sys.map(([k, v], i) => heb(1520, 240 + i * 62, 16, k, 'class="dim"') + `<text x="1190" y="${240 + i * 62}" font-size="20" direction="rtl" text-anchor="end">${esc(v)}</text><path d="M1190 ${254 + i * 62}H1520" stroke="#59e0ff" stroke-opacity="0.15"/>`).join('')}
-<path d="M60 150H430V560H60Z" fill="#59e0ff" fill-opacity="0.04" stroke="#59e0ff" stroke-opacity="0.35"/>
-${heb(410, 190, 20, 'פעילות', 'font-weight="bold"')}
-${log.length ? log.map((l, i) => heb(410, 236 + i * 40, 15, l, i ? 'class="dim"' : '')).join('') : heb(410, 236, 15, 'עוד לא הופעלו מערכות.', 'class="dim"')}
-<g transform="translate(560 800)">${bars(48, 480, 60, busy)}</g>
-${heb(1540, 860, 16, date, 'class="dim"')}
-<text x="60" y="860" font-size="14" class="dim">ESC</text>
-</svg>`
-}
+// One line each for the band: today's events, and the mail.
+const dayLine = (b: Board) => b.calendar === null
+  ? b.calendarNote || 'היומן עוד לא נקרא.'
+  : b.calendar.length === 0 ? 'אין אירועים ביומן.' : b.calendar.map(ev => `${ev.time ? `${ev.time} ` : ''}${ev.title}`).join(' · ')
+const mailLine = (b: Board) => b.emails === null
+  ? b.emailNote || 'Gmail לא מחובר. מחברים אותו דרך /mcp.'
+  : b.emails.length === 0 ? 'אין מיילים חדשים שדורשים תשומת לב.' : b.emails.map(m => (m.from ? `${m.from}: ${m.subject}` : m.subject)).join(' · ')
 
 // The HUD strip above the message box.
 const stripSvg = (busy: boolean) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 22"><style>${BAR_CSS}</style>${bars(28, 160, 22, busy)}</svg>`
+
+// The band's first row: his name, the level strip, what he is doing.
+type Ui = ReturnType<EngineInterface['ui']['resolve']>
+function bandHead(ui: Ui, hud: Hud) {
+  const { Box, Text } = ui
+  const Svg = 'Svg' in ui ? ui.Svg : undefined  // the terminal draws no pictures
+  const busy = hud.state !== 'idle'
+  return (
+    <Box key="head" flexDirection="row-reverse" gap={1} alignItems="center">
+      <Text color={CYAN} bold mono>◉ J.A.R.V.I.S</Text>
+      {Svg ? <Svg source={stripSvg(busy)} alt={busy ? 'פסי פעילות זזים מהר' : 'פסי פעילות שקטים'} width={160} height={22} /> : null}
+      <Text dimColor dir="rtl">{stateLabel(hud)} · {hud.time}{hud.tools ? ` · ${hud.tools} פעולות` : ''}</Text>
+    </Box>
+  )
+}
 
 async function tick($: EngineInterface) {
   const time = hhmm(await $.clock.now())
@@ -334,16 +271,15 @@ async function tick($: EngineInterface) {
 
 async function openBoard($: EngineInterface) {
   await quiet(loadBoard($))
-  void $.ui.open({ id: PANE, title: 'J.A.R.V.I.S', placement: 'full', closeOnEscape: true })
 
-  return { text: 'מרכז השליטה פתוח. Esc חוזר לשיחה.' }
+  return { text: 'מרכז השליטה של ג׳ארוויס.' }
 }
 
 const BOARD_TOOL = {
   name: 'board',
   title: 'מרכז השליטה',
   searchHint: 'jarvis mission control board calendar actions email update',
-  description: 'Update J.A.R.V.I.S mission control, the full-screen board /jarvis opens. Send only what you actually read, with date (YYYY-MM-DD). Fields you leave out stay as they are. calendar: today\'s events [{time:"HH:MM", title}], [] when there are none. actions: exactly the day\'s three ranked actions [{text, why}]. emails: new email worth attention [{from, subject, note}]. calendarNote / emailNote: one line when a source is not connected or could not be read.',
+  description: 'Update J.A.R.V.I.S mission control, shown in the band above the message box and by /jarvis in the chat. Send only what you actually read, with date (YYYY-MM-DD). Fields you leave out stay as they are. calendar: today\'s events [{time:"HH:MM", title}], [] when there are none. actions: exactly the day\'s three ranked actions [{text, why}]. emails: new email worth attention [{from, subject, note}]. calendarNote / emailNote: one line when a source is not connected or could not be read.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -361,19 +297,16 @@ const BOARD_TOOL = {
 // ---------- mission control: one board, drawn on the whole window (/jarvis), docked, or inline as /jarvis's output row
 type RenderEvent = Parameters<EngineInterface['ui']['resolve']>[0]
 async function drawBoard($: EngineInterface, e: RenderEvent, mode: 'full' | 'dock' | 'inline') {
-  const ui = $.ui.resolve(e)
-  const { Box, Text, Button } = ui
-  const Svg = 'Svg' in ui ? ui.Svg : undefined  // the terminal draws no pictures
+  const { Box, Text, Button } = $.ui.resolve(e)
   const hud = await read($, HUD)
   const board = await read($, BOARD)
-  const reactor = (size: number) => (Svg ? <Svg source={hudSvg(hud)} alt={`J.A.R.V.I.S: ${stateLabel(hud)}`} width={size} height={size} /> : null)
 
   const now = await $.clock.now()
   const today = ymd(now)
   const stale = board.date !== '' && board.date !== today
   const wide = mode !== 'dock'
   const dim = (key: string, s: string) => <Text key={key} dimColor dir="rtl">{s}</Text>
-  const panel = (key: string, title: string, body: unknown) => (
+  const panel = (key: string, title: string, body: RenderChildren) => (
     <Box key={key} flexDirection="column" gap={1} padding={1} borderStyle="round" borderColor={CYAN} flexGrow={1} width={wide ? '50%' : '100%'}>
       <Text color={CYAN} bold dir="rtl">{title}</Text>
       {body}
@@ -434,7 +367,6 @@ async function drawBoard($: EngineInterface, e: RenderEvent, mode: 'full' | 'doc
       </Box>
       <Box flexDirection={row} gap={2} alignItems={wide ? 'center' : 'stretch'}>
         {panel('cal', 'היומן של היום', calendar)}
-        {wide ? <Box flexDirection="column" alignItems="center">{reactor(200)}</Box> : null}
         {panel('act', 'שלוש פעולות להיום', actions)}
       </Box>
       <Box flexDirection={row} gap={2}>
@@ -443,7 +375,6 @@ async function drawBoard($: EngineInterface, e: RenderEvent, mode: 'full' | 'doc
       </Box>
       <Box flexDirection="row-reverse" flexWrap="wrap" gap={1}>
         <Button key="refresh" label="רענון" variant="primary" onPress={say('רענון', REFRESH)} />
-        {mode === 'inline' ? <Button key="full" label="מסך מלא" variant="secondary" onPress={() => $.ui.open({ id: PANE, title: 'J.A.R.V.I.S', placement: 'full', closeOnEscape: true })} /> : null}
         {COMMANDS.map(c => <Button key={c.label} label={c.label} variant="secondary" onPress={say(c.label, c.text)} />)}
       </Box>
       <Text dimColor dir="rtl">
@@ -457,9 +388,9 @@ export const register: Register = on => {
   let startedAt = 0
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'jarvis', description: 'מרכז השליטה של ג׳ארוויס, על כל המסך' })
+    await $.command.register({ name: 'jarvis', description: 'מרכז השליטה של ג׳ארוויס, כאן בשיחה' })
     await $.command.register({ name: 'jarvis-brief', description: 'ג׳ארוויס: תדריך להיום' })
-    await $.command.register({ name: 'jarvis-full', description: 'מרכז השליטה של ג׳ארוויס, על כל המסך' })
+    await $.command.register({ name: 'jarvis-full', description: 'מרכז השליטה של ג׳ארוויס, כאן בשיחה' })
     await quiet($.tool.register(BOARD_TOOL))
     await tick($)
     $.clock.every(20_000, () => tick($))
@@ -471,7 +402,7 @@ export const register: Register = on => {
     }
 
     // Richest first; an older build that refuses sound or message styles still gets the rest.
-    void quiet($.ui.open({ id: ORB, title: 'J.A.R.V.I.S', placement: 'widget' }))
+    void quiet($.ui.close({ id: ORB }))
 
     for (const look of [FULL, STYLED, BASE]) {
       try {
@@ -556,7 +487,7 @@ export const register: Register = on => {
     const b = mergeBoard(await read($, BOARD), e, new Date(now).toISOString())  // the arguments sit on e beside tool and tool_use_id
     await saveBoard($, b)
 
-    return { result: `מרכז השליטה עודכן ל־${b.date}. הוא נפתח עם /jarvis.` }  // a plugin tool's result is a string or blocks, not an object
+    return { result: `מרכז השליטה עודכן ל־${b.date}. הוא מוצג מעל תיבת ההודעה, ובמלואו עם /jarvis.` }  // a plugin tool's result is a string or blocks, not an object
   }).catch(() => ({ deny: 'Mission control could not be saved.' }))
 
   on('command.run', { command: 'jarvis-brief' }, async $ => {
@@ -565,44 +496,59 @@ export const register: Register = on => {
     return { text: 'מכין תדריך.' }
   })
 
-  // ---------- mission control: the whole window when asked, a reactor when minimized, and inline as /jarvis's output
-  for (const id of [PANE, ORB]) on('ui.render', { component: 'Pane', requestId: id }, async ($, e) => {
-    if (e.props.placement === 'widget') {
-      const ui = $.ui.resolve(e)
-      const { Box, Text } = ui
-      const Svg = 'Svg' in ui ? ui.Svg : undefined
-      const hud = await read($, HUD)
-
-      return Svg ? <Box alignItems="center"><Svg source={hudSvg(hud)} alt={`J.A.R.V.I.S: ${stateLabel(hud)}`} width={120} height={120} /></Box> : <Text color={CYAN} bold>J.A.R.V.I.S</Text>
-    }
-
-    return drawBoard($, e, e.props.placement === 'full' ? 'full' : 'dock')
-  })
+  // ---------- mission control inline, as /jarvis's output row
+  // A pane left open by an older version still draws the board; this version opens none.
+  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => drawBoard($, e, e.props.placement === 'full' ? 'full' : 'dock'))
 
   on('ui.render', { component: 'CommandOutput', props: { command: 'jarvis' } }, ($, e) => drawBoard($, e, 'inline'))
   on('ui.render', { component: 'CommandOutput', props: { command: 'jarvis-full' } }, ($, e) => drawBoard($, e, 'inline'))
 
-  // ---------- one quiet row above the message box
+  // ---------- the band above the message box: Jarvis and today's mission control, on every surface, no command needed
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) {
       return next(e)
     }
 
     const ui = $.ui.resolve(e)
-    const { Box, Text } = ui
-    const Svg = 'Svg' in ui ? ui.Svg : undefined
+    const { Box, Text, Button } = ui
     const hud = await read($, HUD)
-    const busy = hud.state !== 'idle'
+    const board = await read($, BOARD)
+    const fresh = board.date === ymd(await $.clock.now())
 
     return (
-      <Box flexDirection="row-reverse" gap={2} alignItems="center">
-        {Svg ? <Svg source={hudSvg(hud)} alt={`J.A.R.V.I.S: ${stateLabel(hud)}`} width={72} height={72} /> : null}
-        <Box flexDirection="column" gap={0}>
-          <Text color={CYAN} bold mono>◉ J.A.R.V.I.S</Text>
-          <Text dimColor dir="rtl">{stateLabel(hud)} · {hud.time}{hud.tools ? ` · ${hud.tools} פעולות` : ''}</Text>
-          {Svg ? <Svg source={stripSvg(busy)} alt={busy ? 'פסי פעילות זזים מהר' : 'פסי פעילות שקטים'} width={160} height={16} /> : null}
+      <Box flexDirection="column">
+        {bandHead(ui, hud)}
+        <Text key="day" dir="rtl" maxLines={1}>{`היום: ${fresh ? dayLine(board) : 'עוד לא נבדק היום. לחצו על רענון.'}`}</Text>
+        {fresh ? board.actions.map((a, i) => (
+          <Button key={`act-${i}`} plain onPress={() => quiet((async () => saveBoard($, toggleDone(await read($, BOARD), i)))())}>
+            {board.done[i] ? '☑' : '☐'} {`${i + 1}. ${a.text}`}
+          </Button>
+        )) : null}
+        <Text key="mail" dimColor dir="rtl" maxLines={1}>{`מיילים: ${fresh ? mailLine(board) : '—'}`}</Text>
+        <Box key="btns" flexDirection="row-reverse" gap={1}>
+          <Button key="refresh" label="רענון" variant="secondary" onPress={() => $.prompt.submit({ text: REFRESH, asUser: true, consent: 'לחיצה על רענון' })} />
         </Box>
       </Box>
     )
+  }).catch(async ($, e) => {
+    // the full band was refused: keep the one row that always drew
+    return bandHead($.ui.resolve(e), await read($, HUD))
   })
+
+  // ---------- every reply opens with his name: on this page, it is Jarvis who answers
+  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+    if (!e.props.isFirstOfReply) {
+      return next(e)
+    }
+
+    const { Box, Text } = $.ui.resolve(e)
+    const body = await next(e)
+
+    return (
+      <Box flexDirection="column">
+        <Box key="name" flexDirection="row-reverse"><Text color={CYAN} bold mono>◉ J.A.R.V.I.S</Text></Box>
+        {body}
+      </Box>
+    )
+  }).catch(($, e, next) => next(e))
 }

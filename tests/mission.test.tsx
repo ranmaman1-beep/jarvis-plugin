@@ -8,7 +8,7 @@ const BOARD = {
   sessions: [{ key: 'k', at: 0, title: 'בניית ג׳ארוויס', actions: 4 }],
 }
 
-const PANE = (placement: string) => ({
+const PANE = (placement: 'full' | 'dock' | 'widget') => ({
   plugin: 'jarvis-look', component: 'Pane', requestId: 'jarvis',
   props: { title: 'J.A.R.V.I.S', isFocused: true, bodyColumns: 160, placement, scroll: { offset: 0, bodyRows: 60 }, view: {} },
 }) as const
@@ -58,19 +58,30 @@ test('the board tool saves what it is sent, and /jarvis draws it inline', async 
   await ui.unmount()
 })
 
-test('Jarvis is on the page: a floating orb and a big orb above the message box', async ($, on) => {
+test('mission control sits in the band above the message box, on desktop and mobile', async ($, on) => {
   on('clock.now', () => ({ value: Date.parse('2026-12-07T10:00:00Z') }))
-  on('state.get', () => ({ value: { value: undefined, version: 0 } }))
+  on('state.get', (_, e) => ({ value: e.key === 'board' ? { value: { shape: 'board-1', value: BOARD }, version: 1 } : { value: undefined, version: 0 } }))
 
-  const orb = await $.ui.mount({ ...PANE('widget'), requestId: 'jarvis-orb', surface: 'desktop' })
-  expect(await orb.find({ type: 'Svg' })).toBeTruthy()
-  await orb.unmount()
+  for (const surface of ['desktop', 'mobile', 'terminal'] as const) {
+    const band = await $.ui.mount({
+      plugin: 'jarvis-look', component: 'AbovePrompt', requestId: 'b1', surface,
+      props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 12, bodyColumns: 120, scroll: { offset: 0, bodyRows: 12 }, view: {} },
+    })
+    expect((await band.find({ type: 'Text', text: /J\.A\.R\.V\.I\.S/ }))?.text).toBe('◉ J.A.R.V.I.S')
+    expect((await band.find({ type: 'Text', text: /^היום/ }))?.text).toBe('היום: 09:30 פגישת צוות')
+    expect(await band.find({ type: 'Button', text: /לסגור את ההצעה/ })).toBeTruthy()
+    expect((await band.find({ type: 'Text', text: /^מיילים/ }))?.text).toBe('מיילים: Gmail לא מחובר. מחברים אותו דרך /mcp.')
+    await band.unmount()
+  }
+})
 
-  const band = await $.ui.mount({
-    plugin: 'jarvis-look', component: 'AbovePrompt', requestId: 'b1', surface: 'desktop',
-    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 12, bodyColumns: 120, scroll: { offset: 0, bodyRows: 12 }, view: {} },
-  })
-  expect(await band.find({ type: 'Svg' })).toBeTruthy()
-  expect((await band.find({ type: 'Text', text: /J\.A\.R\.V\.I\.S/ }))?.text).toBe('◉ J.A.R.V.I.S')
-  await band.unmount()
+test('every reply opens with his name', async ($, on) => {
+  for (const surface of ['desktop', 'mobile'] as const) {
+    const msg = await $.ui.mount({
+      plugin: 'jarvis-look', component: 'AssistantMessage', requestId: 'a1', surface,
+      props: { text: 'שלום', isFirstOfReply: true },
+    })
+    expect((await msg.find({ type: 'Text', text: /J\.A\.R\.V\.I\.S/ }))?.text).toBe('◉ J.A.R.V.I.S')
+    await msg.unmount()
+  }
 })

@@ -33,3 +33,9 @@ s = noteSession(s, 'k1', 2, 'again')
 assert.deepEqual(s, [{ key: 'k1', at: 1, title: 'hello world', actions: 0 }])
 assert.equal(addActions(s, 'k1', 3)[0].actions, 3)
 console.log('board ok')
+
+// Everything stays on the session page: the mod opens no pane, widget or window.
+import { readFileSync } from 'node:fs'
+const src = readFileSync(new URL('../hooks/register.tsx', import.meta.url), 'utf8')
+assert.ok(!src.includes('ui.open('), 'register.tsx must not open a pane')
+console.log('no pane ok')
