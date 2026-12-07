@@ -8,7 +8,7 @@ const BOARD = {
   sessions: [{ key: 'k', at: 0, title: 'בניית ג׳ארוויס', actions: 4 }],
 }
 
-test('the board tool saves what it is sent, and the HUD shows it', async ($, on) => {
+test('the board tool saves what it is sent', async ($, on) => {
   let board: unknown
   on('clock.now', () => ({ value: Date.parse('2026-12-07T10:00:00Z') }))
   on('state.get', (_, e) => ({ value: e.key === 'board' && board ? { value: board, version: 2 } : { value: undefined, version: 0 } }))
@@ -18,10 +18,7 @@ test('the board tool saves what it is sent, and the HUD shows it', async ($, on)
   const ran = await $.tool.run({ tool: 'mcp__jarvis-look__board', tool_use_id: 't1', date: '2026-12-07', calendar: [{ time: '16:00', title: 'רופא שיניים' }] })
   expect(typeof (ran as { result?: unknown }).result).toBe('string')
 
-  const bg = await $.ui.mount({ plugin: 'jarvis-look', component: 'Backdrop', requestId: 'bg', surface: 'desktop', props: { scene: 'reactor' } })
-  const svg = await bg.find({ type: 'Svg' }) as { props?: { source?: string } } | undefined
-  expect(svg?.props?.source ?? '').toContain('רופא שיניים')
-  await bg.unmount()
+  expect(JSON.stringify(board)).toContain('רופא שיניים')
 })
 
 test('there is no /jarvis board any more', async ($, on) => {
@@ -56,20 +53,8 @@ test('every reply opens with his name', async ($, on) => {
   }
 })
 
-test('the whole page is the JARVIS HUD, with today on it', async ($, on) => {
-  on('clock.now', () => ({ value: Date.parse('2026-12-07T10:00:00Z') }))
-  on('state.get', (_, e) => ({ value: e.key === 'board' ? { value: { shape: 'board-1', value: BOARD }, version: 1 } : { value: undefined, version: 0 } }))
-
-  for (const surface of ['desktop', 'mobile'] as const) {
-    const bg = await $.ui.mount({ plugin: 'jarvis-look', component: 'Backdrop', requestId: 'bg', surface, props: { scene: 'reactor' } })
-    const svg = await bg.find({ type: 'Svg' }) as { props?: { source?: string } } | undefined
-    const source = svg?.props?.source ?? ''
-    expect(source).toContain('J.A.R.V.I.S.')
-    if (surface === 'desktop') {
-      expect(source).toContain('TELEMETRY')
-      expect(source).toContain('לסגור את ההצעה')
-    }
-    expect(source.length < 55000).toBe(true)
-    await bg.unmount()
-  }
+test('nothing is drawn behind the conversation', async ($) => {
+  const bg = await $.ui.mount({ plugin: 'jarvis-look', component: 'Backdrop', requestId: 'bg', surface: 'desktop', props: { scene: 'reactor' } })
+  expect(await bg.find({ type: 'Svg' })).toBeFalsy()
+  await bg.unmount()
 })

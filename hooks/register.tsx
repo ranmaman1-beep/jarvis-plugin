@@ -4,7 +4,6 @@ import type { EngineInterface, Register, ThemeMessageRule, ThemeSetArgs, ThemeSo
 import type { Board, BoardSession, Hud } from '../types'
 import { makeColors } from './make-colors.js'
 import { EMPTY_BOARD, addActions, mergeBoard, noteSession } from './board.ts'
-import { hudScene } from './scene.ts'
 
 // The same palette as the Jarvis dashboard: deep navy, cyan glow, amber for warnings.
 const CYAN = '#59e0ff'
@@ -42,12 +41,6 @@ function frame(edge: `#${string}`, inner: `#${string}`): ThemeMessageRule {
 
 // Quiet interface sounds: a low reactor hum and short blips, nothing that sounds like a system chime.
 const SOUND: ThemeSound = {
-  ambience: {
-    layers: [
-      { wave: 'sine', notes: ['A1', 'E2'], drone: true, gain: 0.1, filter: { type: 'lowpass', hz: 300 }, tremolo: { hz: 0.15, depth: 0.3 } },
-      { wave: 'pink', drone: true, gain: 0.03, filter: { type: 'lowpass', hz: 700, to: 1100 } },
-    ],
-  },
   cues: {
     send: { layers: [{ wave: 'sine', notes: ['E6', 'B6'], step: 0.05, attack: 0.002, release: 0.08, gain: 0.22 }] },
     tool: { layers: [{ wave: 'sine', notes: ['A6'], attack: 0.002, release: 0.04, gain: 0.08 }] },
@@ -59,10 +52,7 @@ const SOUND: ThemeSound = {
   },
 }
 
-const BASE: ThemeSetArgs = {
-  colors: theme,
-  backdrop: { scene: 'reactor', glass: { tint: '#060b12', opacity: 0.25, blur: 2 } },
-}
+const BASE: ThemeSetArgs = { colors: theme }  // no backdrop: nothing moves behind the conversation
 
 const STYLED: ThemeSetArgs = {
   ...BASE,
@@ -77,84 +67,6 @@ const STYLED: ThemeSetArgs = {
 
 const FULL: ThemeSetArgs = { ...STYLED, sound: SOUND }
 
-// An original HUD in the spirit of a holographic lab display: grid, scan beam, corner brackets,
-// the reactor pinned top right and a systems gauge top left, both away from the words and the message box.
-// Every moving part has a resting position, so reduced motion shows a finished picture.
-const R = 'stroke="#59e0ff" fill="none"'
-// Side clusters: a ruler down the left edge, a half gauge on the right, a waveform under the top edge.
-const RULER = Array.from({ length: 26 }, (_, i) => {
-  const y = 250 + i * 20
-  const long = i % 5 === 0
-  return `<path d="M14 ${y}H${long ? 42 : 28}"/>${long ? `<text x="48" y="${y + 4}" font-size="10" stroke="none">${String(i * 4).padStart(3, '0')}</text>` : ''}`
-}).join('')
-const WAVE = Array.from({ length: 121 }, (_, i) => `${i * 10},${(20 + Math.sin(i / 3) * 9 * Math.sin(i / 17)).toFixed(1)}`).join(' ')
-const SCENE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
-<style>
-.spin { transform-origin: 300px 300px; animation: turn 90s linear infinite; }
-.fast { transform-origin: 300px 300px; animation: turn 36s linear infinite; }
-.back { transform-origin: 300px 300px; animation: turn 140s linear infinite reverse; }
-.sweep { transform-origin: 300px 300px; animation: turn 12s linear infinite; }
-.gauge { transform-origin: 200px 200px; animation: turn 60s linear infinite reverse; }
-.core { animation: breathe 7s ease-in-out infinite; }
-.scan { animation: scan 16s linear infinite; }
-.blink { animation: breathe 3s ease-in-out infinite; }
-.gauge2 { transform-origin: 200px 500px; animation: swing 14s ease-in-out infinite alternate; }
-.wave { animation: drift 9s linear infinite alternate; }
-@keyframes swing { from { transform: rotate(-35deg); } to { transform: rotate(35deg); } }
-@keyframes drift { from { transform: translateX(-60px); } to { transform: translateX(60px); } }
-@keyframes turn { to { transform: rotate(360deg); } }
-@keyframes breathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 0.9; } }
-@keyframes scan { from { transform: translateY(-80px); } to { transform: translateY(1080px); } }
-text { font-family: monospace; fill: #59e0ff; }
-</style>
-<defs>
-<pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M48 0H0V48" fill="none" stroke="#59e0ff" stroke-opacity="0.05" stroke-width="1"/></pattern>
-<radialGradient id="shade" cx="50%" cy="45%" r="75%"><stop offset="0" stop-color="#0a1624"/><stop offset="1" stop-color="#03060a"/></radialGradient>
-<radialGradient id="glow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#e8fbff" stop-opacity="0.95"/><stop offset="0.22" stop-color="#59e0ff" stop-opacity="0.6"/><stop offset="1" stop-color="#59e0ff" stop-opacity="0"/></radialGradient>
-<linearGradient id="beam" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#59e0ff" stop-opacity="0"/><stop offset="1" stop-color="#59e0ff" stop-opacity="0.35"/></linearGradient>
-<linearGradient id="scanline" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#59e0ff" stop-opacity="0"/><stop offset="1" stop-color="#59e0ff" stop-opacity="0.07"/></linearGradient>
-</defs>
-<rect width="1600" height="1000" fill="url(#shade)"/>
-<rect width="1600" height="1000" fill="url(#grid)"/>
-<rect class="scan" y="0" width="1600" height="80" fill="url(#scanline)"/>
-<svg width="1600" height="1000" viewBox="0 0 600 600" preserveAspectRatio="xMaxYMin meet" opacity="0.9">
-<g class="back"><circle cx="300" cy="300" r="272" ${R} stroke-opacity="0.35" stroke-width="2" stroke-dasharray="2 10"/></g>
-<g class="spin"><circle cx="300" cy="300" r="248" ${R} stroke-opacity="0.4" stroke-width="12" stroke-dasharray="1.5 11.4"/></g>
-<g class="spin">
-<circle cx="300" cy="300" r="218" ${R} stroke-opacity="0.6" stroke-width="10" stroke-dasharray="300 150"/>
-<circle cx="300" cy="300" r="203" ${R} stroke-opacity="0.25" stroke-width="2"/>
-</g>
-<g class="fast"><circle cx="300" cy="300" r="188" ${R} stroke-opacity="0.55" stroke-width="3" stroke-dasharray="80 120"/></g>
-<g class="back"><circle cx="300" cy="300" r="152" ${R} stroke-opacity="0.5" stroke-width="5" stroke-dasharray="60 34"/></g>
-<g class="sweep"><path d="M300 300L300 62A238 238 0 0 1 468 132Z" fill="url(#beam)" opacity="0.5"/></g>
-<polygon points="300,228 362,264 362,336 300,372 238,336 238,264" ${R} stroke-opacity="0.7" stroke-width="2"/>
-<circle class="core" cx="300" cy="300" r="118" fill="url(#glow)" opacity="0.75"/>
-<text x="300" y="585" text-anchor="middle" font-size="16" letter-spacing="6" opacity="0.7">J.A.R.V.I.S</text>
-</svg>
-<svg width="1600" height="1000" viewBox="0 0 400 400" preserveAspectRatio="xMinYMin meet" opacity="0.4">
-<g transform="translate(40 40) scale(0.5)">
-<g class="gauge"><circle cx="200" cy="200" r="170" ${R} stroke-opacity="0.5" stroke-width="8" stroke-dasharray="2 9"/></g>
-<circle cx="200" cy="200" r="140" ${R} stroke-opacity="0.25" stroke-width="2"/>
-<circle cx="200" cy="200" r="120" ${R} stroke-opacity="0.75" stroke-width="10" stroke-dasharray="560 754" transform="rotate(-90 200 200)"/>
-<text x="200" y="212" text-anchor="middle" font-size="40" opacity="0.85">SYS</text>
-<text class="blink" x="200" y="252" text-anchor="middle" font-size="18" letter-spacing="3" opacity="0.7">ONLINE</text>
-</g>
-</svg>
-<svg width="1600" height="1000" viewBox="0 0 100 1000" preserveAspectRatio="xMinYMid meet" opacity="0.35"><g ${R} stroke-width="1.5">${RULER}<path d="M14 250V750"/></g><text x="14" y="236" font-size="10" letter-spacing="2">ALT</text></svg>
-<svg width="1600" height="1000" viewBox="0 0 200 1000" preserveAspectRatio="xMaxYMid meet" opacity="0.35">
-<circle cx="200" cy="500" r="150" ${R} stroke-width="10" stroke-dasharray="1.5 9"/>
-<circle cx="200" cy="500" r="120" ${R} stroke-opacity="0.6" stroke-width="2"/>
-<g class="gauge2"><path d="M200 500L80 500" ${R} stroke-width="2"/><circle cx="80" cy="500" r="5" fill="#59e0ff"/></g>
-<text class="blink" x="190" y="300" font-size="12" letter-spacing="3" text-anchor="end">LINK</text>
-<text x="190" y="712" font-size="12" letter-spacing="3" text-anchor="end" opacity="0.7">CORE</text>
-</svg>
-<svg width="1600" height="1000" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMin meet" opacity="0.3"><g class="wave"><polyline points="${WAVE}" transform="translate(200 56)" ${R} stroke-width="1.2"/></g></svg>
-<svg width="1600" height="1000" viewBox="0 0 100 100" preserveAspectRatio="xMinYMin meet" opacity="0.6"><path d="M4 30V4H30" ${R} stroke-width="1"/></svg>
-<svg width="1600" height="1000" viewBox="0 0 100 100" preserveAspectRatio="xMaxYMin meet" opacity="0.6"><path d="M70 4H96V30" ${R} stroke-width="1"/></svg>
-<svg width="1600" height="1000" viewBox="0 0 100 100" preserveAspectRatio="xMinYMax meet" opacity="0.6"><path d="M4 70V96H30" ${R} stroke-width="1"/></svg>
-<svg width="1600" height="1000" viewBox="0 0 100 100" preserveAspectRatio="xMaxYMax meet" opacity="0.6"><path d="M70 96H96V70" ${R} stroke-width="1"/></svg>
-</svg>`
-
 // ---------- Claude as J.A.R.V.I.S: persona, dashboard pane, status band, commands
 const ORB = 'jarvis-orb'  // v0.6's floating orb: closed at start, never opened
 const START: Hud = { state: 'idle', tool: '', tools: 0, turns: 0, lastSeconds: 0, time: '', log: [] }
@@ -165,7 +77,7 @@ Who: address them by first name. Take the name from memory or CLAUDE.md; if you 
 Voice: Hebrew always. Calm, precise, brief, with dry understated wit. Lead with the answer, a number or a name; no preamble, no filler.
 You are an agent: when asked for something, do it with your own tools (their calendar, Drive and Docs connectors, files on this computer, the web, and opening apps or sites with PowerShell Start-Process when they name them), then report what you did in one or two lines.
 You are a general personal assistant for their whole day, not a business dashboard.
-This whole session page is your JARVIS HUD: behind the conversation it shows your state, the clock, telemetry of what you did, today's calendar, the day's three actions and new email. Never open panes, windows, boards or artifacts for it. Keep it current with the tool mcp__jarvis-look__board (load it with ToolSearch first if it is deferred): whenever you read today's calendar or email or settle the day's actions, send what you found, with today's date. A source that is not connected goes in calendarNote or emailNote, never a guess.
+Mission control is today's calendar, the day's three actions and new email, kept by the tool mcp__jarvis-look__board; you show it here in the chat when asked. Never open panes, windows, boards, dashboards or artifacts, and never send them to another page: you work here, in this conversation. Keep it current with the tool mcp__jarvis-look__board (load it with ToolSearch first if it is deferred): whenever you read today's calendar or email or settle the day's actions, send what you found, with today's date. A source that is not connected goes in calendarNote or emailNote, never a guess.
 Your team, as subagents: scout (gathers the day: calendar, email if connected; reports only), operator (sorts email by ~/.claude/jarvis/faq.md, drafts only, delegates to developer and writer), advisor (three ranked actions for the day). /jarvis-look:mission runs the morning cycle and fills the board.
 Rules you never break:
 - Never send an email, message or invite, never publish, and never create, change or delete a calendar event, without their explicit yes to that exact item. Draft it first and wait.
@@ -215,8 +127,6 @@ const stateLabel = (h: Hud) => (h.state === 'tool' ? `${h.tool}…` : h.state ==
 const hhmm = (ms: number) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
 const quiet = (p: Promise<unknown>) => p.catch(() => undefined)
 
-const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת']
-const dateLine = (ms: number) => { const d = new Date(ms); return `יום ${DAYS[d.getDay()]} · ${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}` }
 
 // Animated level bars: tall and quick while he works, low and slow while he waits.
 function bars(n: number, w: number, hgt: number, busy: boolean): string {
@@ -230,11 +140,6 @@ function bars(n: number, w: number, hgt: number, busy: boolean): string {
 const BAR_CSS = `.bar { fill: #59e0ff; fill-opacity: 0.6; transform-box: fill-box; transform-origin: center bottom; transform: scaleY(0.25); animation: lvl 2.6s ease-in-out infinite; }
 .busy .bar { animation-duration: 0.7s; fill-opacity: 0.9; }
 @keyframes lvl { 0%, 100% { transform: scaleY(0.2); } 50% { transform: scaleY(0.9); } }`
-
-// The mail, in one line.
-const mailLine = (b: Board) => b.emails === null
-  ? b.emailNote || 'Gmail לא מחובר. מחברים אותו דרך /mcp.'
-  : b.emails.length === 0 ? 'אין מיילים חדשים שדורשים תשומת לב.' : b.emails.map(m => (m.from ? `${m.from}: ${m.subject}` : m.subject)).join(' · ')
 
 // The HUD strip above the message box.
 const stripSvg = (busy: boolean) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 22"><style>${BAR_CSS}</style>${bars(28, 160, 22, busy)}</svg>`
@@ -264,7 +169,7 @@ const BOARD_TOOL = {
   name: 'board',
   title: 'מרכז השליטה',
   searchHint: 'jarvis mission control board calendar actions email update',
-  description: 'Update J.A.R.V.I.S mission control, shown on the HUD behind the conversation. Send only what you actually read, with date (YYYY-MM-DD). Fields you leave out stay as they are. calendar: today\'s events [{time:"HH:MM", title}], [] when there are none. actions: exactly the day\'s three ranked actions [{text, why}]. emails: new email worth attention [{from, subject, note}]. calendarNote / emailNote: one line when a source is not connected or could not be read.',
+  description: 'Update J.A.R.V.I.S mission control: the calendar, three actions and email of today. Send only what you actually read, with date (YYYY-MM-DD). Fields you leave out stay as they are. calendar: today\'s events [{time:"HH:MM", title}], [] when there are none. actions: exactly the day\'s three ranked actions [{text, why}]. emails: new email worth attention [{from, subject, note}]. calendarNote / emailNote: one line when a source is not connected or could not be read.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -311,38 +216,6 @@ export const register: Register = on => {
     }
 
     return next(e)
-  })
-
-  // The whole page is the JARVIS HUD, live: his state, the clock, what he did, and today's mission control.
-  on('ui.render', { component: 'Backdrop' }, async ($, e, next) => {
-    if ((e.surface !== 'desktop' && e.surface !== 'mobile') || e.props.scene !== 'reactor') {
-      return next(e)
-    }
-
-    const { Svg } = $.ui.resolve(e)
-    const hud = await read($, HUD)
-    const board = await read($, BOARD)
-    const now = await $.clock.now()
-    const fresh = board.date === ymd(now)
-    const path = (await $.session.info().catch(() => ({ transcriptPath: '' }))).transcriptPath || ''
-    const source = hudScene({
-      busy: hud.state !== 'idle',
-      time: hud.time || hhmm(now),
-      date: dateLine(now),
-      session: (path.split(/[\\/]/).pop() ?? '').slice(0, 8).toUpperCase() || 'LOCAL',
-      objective: fresh && board.actions[0] ? board.actions[0].text : stateLabel(hud),
-      log: hud.log,
-      day: fresh && board.calendar ? board.calendar.map(ev => `${ev.time ? `${ev.time} ` : ''}${ev.title}`) : [fresh ? board.calendarNote || 'היומן לא נקרא.' : 'עוד לא נבדק היום.'],
-      actions: fresh ? board.actions.map((a, i) => ({ text: a.text, done: board.done[i] ?? false })) : [],
-      mail: fresh ? mailLine(board) : '—',
-      compact: e.surface === 'mobile',
-    })
-
-    return <Svg source={source} alt="J.A.R.V.I.S: a holographic HUD with his state, the clock, telemetry and today's mission control" />
-  }).catch(($, e) => {
-    // the live HUD failed or was refused: the plain reactor scene that always drew
-    const { Svg } = $.ui.resolve(e)
-    return <Svg source={SCENE} alt="A holographic HUD: an arc reactor turning over a dim grid" />
   })
 
   // Who he is: appended last, so the engine's own sections stay as they are.
@@ -398,7 +271,7 @@ export const register: Register = on => {
     const b = mergeBoard(await read($, BOARD), e, new Date(now).toISOString())  // the arguments sit on e beside tool and tool_use_id
     await saveBoard($, b)
 
-    return { result: `מרכז השליטה עודכן ל־${b.date}. הוא מוצג ב־HUD של הדף.` }  // a plugin tool's result is a string or blocks, not an object
+    return { result: `מרכז השליטה עודכן ל־${b.date}.` }  // a plugin tool's result is a string or blocks, not an object
   }).catch(() => ({ deny: 'Mission control could not be saved.' }))
 
   on('command.run', { command: 'jarvis-brief' }, async $ => {
