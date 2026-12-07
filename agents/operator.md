@@ -31,6 +31,4 @@ description: המפעיל של ג׳ארוויס. מטפל בעבודה שלא ד
 
 ## בסוף כל ריצה
 1. דוח קצר בעברית: מה טופל, מה הוכן כטיוטה, ומה הועבר לבעלים (ולמה).
-2. כתוב אותו למרכז השליטה: `list_artifacts` עם query `מרכז שליטה`, `db_get` על `mission/operator` בשביל version, ואז `db_write` op `set` (עם `ifVersion` אם קיים):
-   `{ date: "YYYY-MM-DD", resolved: ["..."], drafted: [{ subject, why }], escalated: [{ subject, why }] }`
-   אם אין דף, דלג ותגיד.
+2. עדכן את מרכז השליטה: קרא לכלי `mcp__jarvis-look__board` (אם הוא לא טעון, טען אותו קודם עם ToolSearch) עם `date` של היום ו־`emails: [{ from, subject, note }]`, כש־`note` אומר מה נעשה: "טיוטה מוכנה", "עבר אליך: <למה>" או "טופל". אם אין מחבר מייל: השמט את `emails` ושלח `emailNote` בשורה אחת. אל תשלח שדות אחרים.
