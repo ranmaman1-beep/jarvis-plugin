@@ -1,9 +1,9 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, RenderChildren, ThemeMessageRule, ThemeSetArgs, ThemeSound } from 'claude-code'
+import type { EngineInterface, Register, ThemeMessageRule, ThemeSetArgs, ThemeSound } from 'claude-code'
 
 import type { Board, BoardSession, Hud } from '../types'
 import { makeColors } from './make-colors.js'
-import { EMPTY_BOARD, addActions, mergeBoard, noteSession, toggleDone } from './board.ts'
+import { EMPTY_BOARD, addActions, mergeBoard, noteSession } from './board.ts'
 import { hudScene } from './scene.ts'
 
 // The same palette as the Jarvis dashboard: deep navy, cyan glow, amber for warnings.
@@ -156,7 +156,6 @@ text { font-family: monospace; fill: #59e0ff; }
 </svg>`
 
 // ---------- Claude as J.A.R.V.I.S: persona, dashboard pane, status band, commands
-const PANE = 'jarvis'
 const ORB = 'jarvis-orb'  // v0.6's floating orb: closed at start, never opened
 const START: Hud = { state: 'idle', tool: '', tools: 0, turns: 0, lastSeconds: 0, time: '', log: [] }
 const HUD = atom({ plugin: 'jarvis-look', key: 'hud' } as const, START, { shape: 'hud-1' })
@@ -166,7 +165,7 @@ Who: address them by first name. Take the name from memory or CLAUDE.md; if you 
 Voice: Hebrew always. Calm, precise, brief, with dry understated wit. Lead with the answer, a number or a name; no preamble, no filler.
 You are an agent: when asked for something, do it with your own tools (their calendar, Drive and Docs connectors, files on this computer, the web, and opening apps or sites with PowerShell Start-Process when they name them), then report what you did in one or two lines.
 You are a general personal assistant for their whole day, not a business dashboard.
-This whole session page is your JARVIS HUD: behind the conversation it shows your state, the clock, telemetry of what you did, today's calendar, the day's three actions and new email. /jarvis draws the full board (with recent sessions) right in the chat. Never open panes, windows or artifacts for it. Keep it current with the tool mcp__jarvis-look__board (load it with ToolSearch first if it is deferred): whenever you read today's calendar or email or settle the day's actions, send what you found, with today's date. A source that is not connected goes in calendarNote or emailNote, never a guess.
+This whole session page is your JARVIS HUD: behind the conversation it shows your state, the clock, telemetry of what you did, today's calendar, the day's three actions and new email. Never open panes, windows, boards or artifacts for it. Keep it current with the tool mcp__jarvis-look__board (load it with ToolSearch first if it is deferred): whenever you read today's calendar or email or settle the day's actions, send what you found, with today's date. A source that is not connected goes in calendarNote or emailNote, never a guess.
 Your team, as subagents: scout (gathers the day: calendar, email if connected; reports only), operator (sorts email by ~/.claude/jarvis/faq.md, drafts only, delegates to developer and writer), advisor (three ranked actions for the day). /jarvis-look:mission runs the morning cycle and fills the board.
 Rules you never break:
 - Never send an email, message or invite, never publish, and never create, change or delete a calendar event, without their explicit yes to that exact item. Draft it first and wait.
@@ -178,7 +177,6 @@ Rules you never break:
 
 // Mission control's data: kept in $.store so every session sees it, mirrored into $.state so the screen redraws.
 const BOARD = atom({ plugin: 'jarvis-look', key: 'board' } as const, EMPTY_BOARD, { shape: 'board-1' })
-const REFRESH = 'ג׳ארוויס, רענן את מרכז השליטה: קרא את היומן של היום, בדוק מיילים חדשים אם Gmail מחובר, קבע שלוש פעולות להיום, ועדכן הכול בכלי board.'
 
 async function loadBoard($: EngineInterface) {
   const stored = ((await $.store.get('board')) ?? EMPTY_BOARD) as Board
@@ -196,12 +194,7 @@ async function saveBoard($: EngineInterface, b: Board) {
 
 const ymd = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
-const COMMANDS = [
-  { label: 'תדריך', text: 'ג׳ארוויס, תדריך: מה יש לי היום ביומן, מה דחוף ומה התפספס.' },
-  { label: 'היומן השבוע', text: 'מה יש לי ביומן השבוע? איפה אני פנוי?' },
-  { label: 'תכנן לי את היום', text: 'תכנן לי את היום לפי היומן והמשימות.' },
-  { label: 'מה אתה זוכר עליי', text: 'מה אתה זוכר עליי?' },
-] as const
+const BRIEF = 'ג׳ארוויס, תדריך: מה יש לי היום ביומן, מה דחוף ומה התפספס.'
 
 function label(tool: string): string {
   const t = tool.toLowerCase()
@@ -267,17 +260,11 @@ async function tick($: EngineInterface) {
   await quiet(loadBoard($))  // another session may have updated the board
 }
 
-async function openBoard($: EngineInterface) {
-  await quiet(loadBoard($))
-
-  return { text: 'מרכז השליטה של ג׳ארוויס.' }
-}
-
 const BOARD_TOOL = {
   name: 'board',
   title: 'מרכז השליטה',
   searchHint: 'jarvis mission control board calendar actions email update',
-  description: 'Update J.A.R.V.I.S mission control, shown on the HUD behind the conversation and by /jarvis in the chat. Send only what you actually read, with date (YYYY-MM-DD). Fields you leave out stay as they are. calendar: today\'s events [{time:"HH:MM", title}], [] when there are none. actions: exactly the day\'s three ranked actions [{text, why}]. emails: new email worth attention [{from, subject, note}]. calendarNote / emailNote: one line when a source is not connected or could not be read.',
+  description: 'Update J.A.R.V.I.S mission control, shown on the HUD behind the conversation. Send only what you actually read, with date (YYYY-MM-DD). Fields you leave out stay as they are. calendar: today\'s events [{time:"HH:MM", title}], [] when there are none. actions: exactly the day\'s three ranked actions [{text, why}]. emails: new email worth attention [{from, subject, note}]. calendarNote / emailNote: one line when a source is not connected or could not be read.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -292,103 +279,11 @@ const BOARD_TOOL = {
   },
 }
 
-// ---------- mission control: one board, drawn on the whole window (/jarvis), docked, or inline as /jarvis's output row
-type RenderEvent = Parameters<EngineInterface['ui']['resolve']>[0]
-async function drawBoard($: EngineInterface, e: RenderEvent, mode: 'full' | 'dock' | 'inline') {
-  const { Box, Text, Button } = $.ui.resolve(e)
-  const hud = await read($, HUD)
-  const board = await read($, BOARD)
-
-  const now = await $.clock.now()
-  const today = ymd(now)
-  const stale = board.date !== '' && board.date !== today
-  const wide = mode !== 'dock'
-  const dim = (key: string, s: string) => <Text key={key} dimColor dir="rtl">{s}</Text>
-  const panel = (key: string, title: string, body: RenderChildren) => (
-    <Box key={key} flexDirection="column" gap={1} padding={1} borderStyle="round" borderColor={CYAN} flexGrow={1} width={wide ? '50%' : '100%'}>
-      <Text color={CYAN} bold dir="rtl">{title}</Text>
-      {body}
-    </Box>
-  )
-
-  const calendar = board.calendar === null
-    ? dim('cal-none', board.calendarNote || 'עוד לא נבדק היום. לחצו על רענון.')
-    : board.calendar.length === 0
-      ? dim('cal-empty', 'אין אירועים היום.')
-      : board.calendar.map((ev, i) => (
-        <Box key={`cal-${i}`} flexDirection="row-reverse" gap={1}>
-          <Text mono tabular color={CYAN}>{ev.time || '—'}</Text>
-          <Text dir="rtl">{ev.title}</Text>
-        </Box>
-      ))
-
-  const actions = board.actions.length === 0
-    ? dim('act-none', 'עוד אין פעולות להיום. לחצו על רענון.')
-    : board.actions.map((a, i) => (
-      <Box key={`act-${i}`} flexDirection="column">
-        <Button key={`done-${i}`} plain onPress={() => quiet((async () => saveBoard($, toggleDone(await read($, BOARD), i)))())}>
-          {board.done[i] ? '☑' : '☐'} {`${i + 1}. ${a.text}`}
-        </Button>
-        {a.why ? dim(`why-${i}`, a.why) : null}
-      </Box>
-    ))
-
-  const sessions = board.sessions.length === 0
-    ? dim('ses-none', 'עוד לא נרשמו סשנים.')
-    : board.sessions.slice(0, 6).map((s, i) => (
-      <Box key={`ses-${i}`} flexDirection="row-reverse" gap={1}>
-        <Text mono tabular color={CYAN}>{ymd(s.at) === today ? hhmm(s.at) : `${new Date(s.at).getDate()}.${new Date(s.at).getMonth() + 1}`}</Text>
-        <Text dir="rtl">{s.title}</Text>
-        <Text dimColor>{s.actions ? `· ${s.actions} פעולות` : ''}</Text>
-      </Box>
-    ))
-
-  const mail = board.emails === null
-    ? dim('mail-none', board.emailNote || 'Gmail לא מחובר. מחברים אותו דרך /mcp.')
-    : board.emails.length === 0
-      ? dim('mail-empty', 'אין מיילים חדשים שדורשים תשומת לב.')
-      : board.emails.map((m, i) => (
-        <Box key={`mail-${i}`} flexDirection="column">
-          <Text dir="rtl">{m.from ? `${m.from}: ` : ''}{m.subject}</Text>
-          {m.note ? dim(`note-${i}`, m.note) : null}
-        </Box>
-      ))
-
-  const row = wide ? 'row-reverse' : 'column'
-  const say = (label: string, text: string) => () => $.prompt.submit({ text, asUser: true, consent: `לחיצה על ${label}` })
-
-  return (
-    <Box flexDirection="column" gap={1} padding={1}>
-      <Box flexDirection="row-reverse" justifyContent="space-between" alignItems="center">
-        <Text color={CYAN} bold mono>J.A.R.V.I.S · מרכז שליטה</Text>
-        <Text dimColor dir="rtl">{dateLine(now)} · {hud.time} · {stateLabel(hud)}</Text>
-      </Box>
-      <Box flexDirection={row} gap={2} alignItems={wide ? 'center' : 'stretch'}>
-        {panel('cal', 'היומן של היום', calendar)}
-        {panel('act', 'שלוש פעולות להיום', actions)}
-      </Box>
-      <Box flexDirection={row} gap={2}>
-        {panel('ses', 'מה נעשה בסשנים', sessions)}
-        {panel('mail', 'מיילים חדשים', mail)}
-      </Box>
-      <Box flexDirection="row-reverse" flexWrap="wrap" gap={1}>
-        <Button key="refresh" label="רענון" variant="primary" onPress={say('רענון', REFRESH)} />
-        {COMMANDS.map(c => <Button key={c.label} label={c.label} variant="secondary" onPress={say(c.label, c.text)} />)}
-      </Box>
-      <Text dimColor dir="rtl">
-        {board.updatedAt ? `עודכן ${hhmm(Date.parse(board.updatedAt))}${stale ? ` · הנתונים מ־${board.date}` : ''}` : 'עוד לא עודכן'}{mode === 'full' ? ' · Esc חוזר לשיחה' : ''}
-      </Text>
-    </Box>
-  )
-}
-
 export const register: Register = on => {
   let startedAt = 0
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'jarvis', description: 'מרכז השליטה של ג׳ארוויס, כאן בשיחה' })
     await $.command.register({ name: 'jarvis-brief', description: 'ג׳ארוויס: תדריך להיום' })
-    await $.command.register({ name: 'jarvis-full', description: 'מרכז השליטה של ג׳ארוויס, כאן בשיחה' })
     await quiet($.tool.register(BOARD_TOOL))
     await tick($)
     $.clock.every(20_000, () => tick($))
@@ -497,31 +392,20 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // ---------- commands: mission control takes the whole window, inside the session
-  on('command.run', { command: 'jarvis' }, $ => openBoard($))
-  on('command.run', { command: 'jarvis-full' }, $ => openBoard($))
-
   // The board tool: Jarvis and the team write what they found; the screen redraws.
   on('tool.run', { tool: 'mcp__jarvis-look__board' }, async ($, e) => {
     const now = await $.clock.now()
     const b = mergeBoard(await read($, BOARD), e, new Date(now).toISOString())  // the arguments sit on e beside tool and tool_use_id
     await saveBoard($, b)
 
-    return { result: `מרכז השליטה עודכן ל־${b.date}. הוא מוצג ב־HUD של הדף, ובמלואו עם /jarvis.` }  // a plugin tool's result is a string or blocks, not an object
+    return { result: `מרכז השליטה עודכן ל־${b.date}. הוא מוצג ב־HUD של הדף.` }  // a plugin tool's result is a string or blocks, not an object
   }).catch(() => ({ deny: 'Mission control could not be saved.' }))
 
   on('command.run', { command: 'jarvis-brief' }, async $ => {
-    await $.prompt.submit({ text: COMMANDS[0].text, asUser: true, consent: 'Typed /jarvis-brief' }).catch(() => undefined)
+    await $.prompt.submit({ text: BRIEF, asUser: true, consent: 'Typed /jarvis-brief' }).catch(() => undefined)
 
     return { text: 'מכין תדריך.' }
   })
-
-  // ---------- mission control inline, as /jarvis's output row
-  // A pane left open by an older version still draws the board; this version opens none.
-  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => drawBoard($, e, e.props.placement === 'full' ? 'full' : 'dock'))
-
-  on('ui.render', { component: 'CommandOutput', props: { command: 'jarvis' } }, ($, e) => drawBoard($, e, 'inline'))
-  on('ui.render', { component: 'CommandOutput', props: { command: 'jarvis-full' } }, ($, e) => drawBoard($, e, 'inline'))
 
   // ---------- one row above the message box: his name and what he is doing
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
