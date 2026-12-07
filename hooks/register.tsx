@@ -357,6 +357,101 @@ const BOARD_TOOL = {
   },
 }
 
+// ---------- mission control: one board, drawn on the whole window (/jarvis), docked, or inline as /jarvis's output row
+type RenderEvent = Parameters<EngineInterface['ui']['resolve']>[0]
+async function drawBoard($: EngineInterface, e: RenderEvent, mode: 'full' | 'dock' | 'inline') {
+  const ui = $.ui.resolve(e)
+  const { Box, Text, Button } = ui
+  const Svg = 'Svg' in ui ? ui.Svg : undefined  // the terminal draws no pictures
+  const hud = await read($, HUD)
+  const board = await read($, BOARD)
+  const reactor = (size: number) => (Svg ? <Svg source={hudSvg(hud)} alt={`J.A.R.V.I.S: ${stateLabel(hud)}`} width={size} height={size} /> : null)
+
+  const now = await $.clock.now()
+  const today = ymd(now)
+  const stale = board.date !== '' && board.date !== today
+  const wide = mode !== 'dock'
+  const dim = (key: string, s: string) => <Text key={key} dimColor dir="rtl">{s}</Text>
+  const panel = (key: string, title: string, body: unknown) => (
+    <Box key={key} flexDirection="column" gap={1} padding={1} borderStyle="round" borderColor={CYAN} flexGrow={1} width={wide ? '50%' : '100%'}>
+      <Text color={CYAN} bold dir="rtl">{title}</Text>
+      {body}
+    </Box>
+  )
+
+  const calendar = board.calendar === null
+    ? dim('cal-none', board.calendarNote || 'עוד לא נבדק היום. לחצו על רענון.')
+    : board.calendar.length === 0
+      ? dim('cal-empty', 'אין אירועים היום.')
+      : board.calendar.map((ev, i) => (
+        <Box key={`cal-${i}`} flexDirection="row-reverse" gap={1}>
+          <Text mono tabular color={CYAN}>{ev.time || '—'}</Text>
+          <Text dir="rtl">{ev.title}</Text>
+        </Box>
+      ))
+
+  const actions = board.actions.length === 0
+    ? dim('act-none', 'עוד אין פעולות להיום. לחצו על רענון.')
+    : board.actions.map((a, i) => (
+      <Box key={`act-${i}`} flexDirection="column">
+        <Button key={`done-${i}`} plain onPress={() => quiet((async () => saveBoard($, toggleDone(await read($, BOARD), i)))())}>
+          {board.done[i] ? '☑' : '☐'} {`${i + 1}. ${a.text}`}
+        </Button>
+        {a.why ? dim(`why-${i}`, a.why) : null}
+      </Box>
+    ))
+
+  const sessions = board.sessions.length === 0
+    ? dim('ses-none', 'עוד לא נרשמו סשנים.')
+    : board.sessions.slice(0, 6).map((s, i) => (
+      <Box key={`ses-${i}`} flexDirection="row-reverse" gap={1}>
+        <Text mono tabular color={CYAN}>{ymd(s.at) === today ? hhmm(s.at) : `${new Date(s.at).getDate()}.${new Date(s.at).getMonth() + 1}`}</Text>
+        <Text dir="rtl">{s.title}</Text>
+        <Text dimColor>{s.actions ? `· ${s.actions} פעולות` : ''}</Text>
+      </Box>
+    ))
+
+  const mail = board.emails === null
+    ? dim('mail-none', board.emailNote || 'Gmail לא מחובר. מחברים אותו דרך /mcp.')
+    : board.emails.length === 0
+      ? dim('mail-empty', 'אין מיילים חדשים שדורשים תשומת לב.')
+      : board.emails.map((m, i) => (
+        <Box key={`mail-${i}`} flexDirection="column">
+          <Text dir="rtl">{m.from ? `${m.from}: ` : ''}{m.subject}</Text>
+          {m.note ? dim(`note-${i}`, m.note) : null}
+        </Box>
+      ))
+
+  const row = wide ? 'row-reverse' : 'column'
+  const say = (label: string, text: string) => () => $.prompt.submit({ text, asUser: true, consent: `לחיצה על ${label}` })
+
+  return (
+    <Box flexDirection="column" gap={1} padding={1}>
+      <Box flexDirection="row-reverse" justifyContent="space-between" alignItems="center">
+        <Text color={CYAN} bold mono>J.A.R.V.I.S · מרכז שליטה</Text>
+        <Text dimColor dir="rtl">{dateLine(now)} · {hud.time} · {stateLabel(hud)}</Text>
+      </Box>
+      <Box flexDirection={row} gap={2} alignItems={wide ? 'center' : 'stretch'}>
+        {panel('cal', 'היומן של היום', calendar)}
+        {wide ? <Box flexDirection="column" alignItems="center">{reactor(200)}</Box> : null}
+        {panel('act', 'שלוש פעולות להיום', actions)}
+      </Box>
+      <Box flexDirection={row} gap={2}>
+        {panel('ses', 'מה נעשה בסשנים', sessions)}
+        {panel('mail', 'מיילים חדשים', mail)}
+      </Box>
+      <Box flexDirection="row-reverse" flexWrap="wrap" gap={1}>
+        <Button key="refresh" label="רענון" variant="primary" onPress={say('רענון', REFRESH)} />
+        {mode === 'inline' ? <Button key="full" label="מסך מלא" variant="secondary" onPress={() => $.ui.open({ id: PANE, title: 'J.A.R.V.I.S', placement: 'full' })} /> : null}
+        {COMMANDS.map(c => <Button key={c.label} label={c.label} variant="secondary" onPress={say(c.label, c.text)} />)}
+      </Box>
+      <Text dimColor dir="rtl">
+        {board.updatedAt ? `עודכן ${hhmm(Date.parse(board.updatedAt))}${stale ? ` · הנתונים מ־${board.date}` : ''}` : 'עוד לא עודכן'}{mode === 'full' ? ' · Esc חוזר לשיחה' : ''}
+      </Text>
+    </Box>
+  )
+}
+
 export const register: Register = on => {
   let startedAt = 0
 
@@ -455,7 +550,7 @@ export const register: Register = on => {
   // The board tool: Jarvis and the team write what they found; the screen redraws.
   on('tool.run', { tool: 'mcp__jarvis-look__board' }, async ($, e) => {
     const now = await $.clock.now()
-    const b = mergeBoard(await read($, BOARD), e.input, new Date(now).toISOString())
+    const b = mergeBoard(await read($, BOARD), e, new Date(now).toISOString())  // the arguments sit on e beside tool and tool_use_id
     await saveBoard($, b)
 
     return { result: { saved: true, date: b.date }, content: [{ type: 'text' as const, text: 'מרכז השליטה עודכן. הוא נפתח עם /jarvis.' }] }
@@ -467,102 +562,22 @@ export const register: Register = on => {
     return { text: 'מכין תדריך.' }
   })
 
-  // ---------- mission control: the whole window inside the session (/jarvis); a reactor when minimized
+  // ---------- mission control: the whole window when asked, a reactor when minimized, and inline as /jarvis's output
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const ui = $.ui.resolve(e)
-    const { Box, Text, Button } = ui
-    const Svg = 'Svg' in ui ? ui.Svg : undefined  // the terminal draws no pictures
-    const hud = await read($, HUD)
-    const board = await read($, BOARD)
-    const reactor = (size: number) => (Svg ? <Svg source={hudSvg(hud)} alt={`J.A.R.V.I.S: ${stateLabel(hud)}`} width={size} height={size} /> : null)
-
     if (e.props.placement === 'widget') {
-      return <Box alignItems="center">{reactor(120)}</Box>
+      const ui = $.ui.resolve(e)
+      const { Box, Text } = ui
+      const Svg = 'Svg' in ui ? ui.Svg : undefined
+      const hud = await read($, HUD)
+
+      return Svg ? <Box alignItems="center"><Svg source={hudSvg(hud)} alt={`J.A.R.V.I.S: ${stateLabel(hud)}`} width={120} height={120} /></Box> : <Text color={CYAN} bold>J.A.R.V.I.S</Text>
     }
 
-    const now = await $.clock.now()
-    const today = ymd(now)
-    const stale = board.date !== '' && board.date !== today
-    const wide = e.props.placement === 'full'
-    const dim = (key: string, s: string) => <Text key={key} dimColor dir="rtl">{s}</Text>
-    const panel = (key: string, title: string, body: unknown) => (
-      <Box key={key} flexDirection="column" gap={1} padding={1} borderStyle="round" borderColor={CYAN} flexGrow={1} width={wide ? '50%' : '100%'}>
-        <Text color={CYAN} bold dir="rtl">{title}</Text>
-        {body}
-      </Box>
-    )
-
-    const calendar = board.calendar === null
-      ? dim('cal-none', board.calendarNote || 'עוד לא נבדק היום. לחצו על רענון.')
-      : board.calendar.length === 0
-        ? dim('cal-empty', 'אין אירועים היום.')
-        : board.calendar.map((ev, i) => (
-          <Box key={`cal-${i}`} flexDirection="row-reverse" gap={1}>
-            <Text mono tabular color={CYAN}>{ev.time || '—'}</Text>
-            <Text dir="rtl">{ev.title}</Text>
-          </Box>
-        ))
-
-    const actions = board.actions.length === 0
-      ? dim('act-none', 'עוד אין פעולות להיום. לחצו על רענון.')
-      : board.actions.map((a, i) => (
-        <Box key={`act-${i}`} flexDirection="column">
-          <Button key={`done-${i}`} plain onPress={() => quiet((async () => saveBoard($, toggleDone(await read($, BOARD), i)))())}>
-            {board.done[i] ? '☑' : '☐'} {`${i + 1}. ${a.text}`}
-          </Button>
-          {a.why ? dim(`why-${i}`, a.why) : null}
-        </Box>
-      ))
-
-    const sessions = board.sessions.length === 0
-      ? dim('ses-none', 'עוד לא נרשמו סשנים.')
-      : board.sessions.slice(0, 6).map((s, i) => (
-        <Box key={`ses-${i}`} flexDirection="row-reverse" gap={1}>
-          <Text mono tabular color={CYAN}>{ymd(s.at) === today ? hhmm(s.at) : `${new Date(s.at).getDate()}.${new Date(s.at).getMonth() + 1}`}</Text>
-          <Text dir="rtl">{s.title}</Text>
-          <Text dimColor>{s.actions ? `· ${s.actions} פעולות` : ''}</Text>
-        </Box>
-      ))
-
-    const mail = board.emails === null
-      ? dim('mail-none', board.emailNote || 'Gmail לא מחובר. מחברים אותו דרך /mcp.')
-      : board.emails.length === 0
-        ? dim('mail-empty', 'אין מיילים חדשים שדורשים תשומת לב.')
-        : board.emails.map((m, i) => (
-          <Box key={`mail-${i}`} flexDirection="column">
-            <Text dir="rtl">{m.from ? `${m.from}: ` : ''}{m.subject}</Text>
-            {m.note ? dim(`note-${i}`, m.note) : null}
-          </Box>
-        ))
-
-    const row = wide ? 'row-reverse' : 'column'
-    const say = (label: string, text: string) => () => $.prompt.submit({ text, asUser: true, consent: `לחיצה על ${label}` })
-
-    return (
-      <Box flexDirection="column" gap={1} padding={1}>
-        <Box flexDirection="row-reverse" justifyContent="space-between" alignItems="center">
-          <Text color={CYAN} bold mono>J.A.R.V.I.S · מרכז שליטה</Text>
-          <Text dimColor dir="rtl">{dateLine(now)} · {hud.time} · {stateLabel(hud)}</Text>
-        </Box>
-        <Box flexDirection={row} gap={2} alignItems={wide ? 'center' : 'stretch'}>
-          {panel('cal', 'היומן של היום', calendar)}
-          {wide ? <Box flexDirection="column" alignItems="center">{reactor(200)}</Box> : null}
-          {panel('act', 'שלוש פעולות להיום', actions)}
-        </Box>
-        <Box flexDirection={row} gap={2}>
-          {panel('ses', 'מה נעשה בסשנים', sessions)}
-          {panel('mail', 'מיילים חדשים', mail)}
-        </Box>
-        <Box flexDirection="row-reverse" flexWrap="wrap" gap={1}>
-          <Button key="refresh" label="רענון" variant="primary" onPress={say('רענון', REFRESH)} />
-          {COMMANDS.map(c => <Button key={c.label} label={c.label} variant="secondary" onPress={say(c.label, c.text)} />)}
-        </Box>
-        <Text dimColor dir="rtl">
-          {board.updatedAt ? `עודכן ${hhmm(Date.parse(board.updatedAt))}${stale ? ` · הנתונים מ־${board.date}` : ''}` : 'עוד לא עודכן'}{wide ? ' · Esc חוזר לשיחה' : ''}
-        </Text>
-      </Box>
-    )
+    return drawBoard($, e, e.props.placement === 'full' ? 'full' : 'dock')
   })
+
+  on('ui.render', { component: 'CommandOutput', props: { command: 'jarvis' } }, ($, e) => drawBoard($, e, 'inline'))
+  on('ui.render', { component: 'CommandOutput', props: { command: 'jarvis-full' } }, ($, e) => drawBoard($, e, 'inline'))
 
   // ---------- one quiet row above the message box
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {

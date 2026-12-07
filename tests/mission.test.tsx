@@ -39,3 +39,20 @@ test('an empty board says what to do', async ($, on) => {
   expect((await ui.find({ type: 'Text', text: /עוד אין פעולות/ }))?.text).toBe('עוד אין פעולות להיום. לחצו על רענון.')
   await ui.unmount()
 })
+
+test('the board tool saves what it is sent, and /jarvis draws it inline', async ($, on) => {
+  let board: unknown
+  on('clock.now', () => ({ value: Date.parse('2026-12-07T10:00:00Z') }))
+  on('state.get', (_, e) => ({ value: e.key === 'board' && board ? { value: board, version: 2 } : { value: undefined, version: 0 } }))
+  on('state.set', (_, e) => { if (e.key === 'board') board = e.value; return { value: { version: 2 } } })
+  on('store.set', () => ({ value: undefined }))
+
+  await $.tool.run({ tool: 'mcp__jarvis-look__board', tool_use_id: 't1', date: '2026-12-07', calendar: [{ time: '16:00', title: 'רופא שיניים' }] })
+
+  const ui = await $.ui.mount({
+    plugin: 'jarvis-look', component: 'CommandOutput', requestId: 'm1', surface: 'desktop',
+    props: { command: 'jarvis', args: '', text: 'מרכז השליטה פתוח.', isErrored: false },
+  })
+  expect((await ui.find({ type: 'Text', text: /רופא/ }))?.text).toBe('רופא שיניים')
+  await ui.unmount()
+})
