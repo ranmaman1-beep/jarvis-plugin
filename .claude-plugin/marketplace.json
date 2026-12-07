@@ -1,0 +1,11 @@
+{
+  "name": "jarvis",
+  "owner": { "name": "ranmaman1-beep" },
+  "plugins": [
+    {
+      "name": "jarvis-look",
+      "source": "./",
+      "description": "Claude as J.A.R.V.I.S, in Hebrew: HUD look, mission control, status band, persona, and a mission team (scout, operator, advisor, developer, writer)."
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{ "name": "jarvis-look", "version": "0.4.0", "description": "Claude as J.A.R.V.I.S: HUD look, dashboard pane, full-screen HUD, status band, persona, and a mission team (scout, operator, advisor, developer, writer) with /mission.", "types": "./types/index.d.ts" }
